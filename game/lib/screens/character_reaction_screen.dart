@@ -8,11 +8,13 @@ import 'home_screen.dart';
 class CharacterReactionScreen extends StatefulWidget {
   final FaceScale face;
   final int expGained;
+  final bool leveledUp;
 
   const CharacterReactionScreen({
     super.key,
     required this.face,
     required this.expGained,
+    required this.leveledUp,
   });
 
   @override
@@ -22,6 +24,9 @@ class CharacterReactionScreen extends StatefulWidget {
 
 class _CharacterReactionScreenState extends State<CharacterReactionScreen>
     with TickerProviderStateMixin {
+  /// 育成キャラクターの画像（進化なし・全レベル共通）
+  static const _characterImage = 'assets/images/cat_stage_3.png';
+
   late AnimationController _bounceController;
   late AnimationController _fadeController;
   late Animation<double> _bounceAnim;
@@ -93,7 +98,6 @@ class _CharacterReactionScreenState extends State<CharacterReactionScreen>
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final game = context.watch<GameProvider>();
-    final stage = game.characterStage;
 
     return Scaffold(
       body: Container(
@@ -117,12 +121,12 @@ class _CharacterReactionScreenState extends State<CharacterReactionScreen>
                 ScaleTransition(
                   scale: _bounceAnim,
                   child: Image.asset(
-                    _getStageImage(stage),
+                    _characterImage,
                     height: 160,
                     fit: BoxFit.contain,
-                    errorBuilder: (_, __, ___) => Text(
-                      stage.emoji,
-                      style: const TextStyle(fontSize: 100),
+                    errorBuilder: (_, __, ___) => const Text(
+                      '🐱',
+                      style: TextStyle(fontSize: 100),
                     ),
                   ),
                 ),
@@ -158,8 +162,10 @@ class _CharacterReactionScreenState extends State<CharacterReactionScreen>
                           ),
                         ),
                         const SizedBox(height: 24),
-                        // 経験値獲得表示
-                        if (widget.expGained > 0)
+                        // 経験値・コイン獲得表示
+                        if (widget.leveledUp)
+                          _buildLevelUpBadge(theme, game.playerLevel)
+                        else if (widget.expGained > 0)
                           _buildExpGainBadge(theme)
                         else
                           Text(
@@ -199,16 +205,9 @@ class _CharacterReactionScreenState extends State<CharacterReactionScreen>
     );
   }
 
-  String _getStageImage(CharacterStage stage) {
-    switch (stage) {
-      case CharacterStage.egg:    return 'assets/images/cat_stage_1.png';
-      case CharacterStage.baby:   return 'assets/images/cat_stage_2.png';
-      case CharacterStage.child:  return 'assets/images/cat_stage_3.png';
-      case CharacterStage.teen:   return 'assets/images/cat_stage_4.png';
-      case CharacterStage.adult:  return 'assets/images/cat_stage_5.png';
-      case CharacterStage.legend: return 'assets/images/cat_stage_6.png';
-    }
-  }
+  String get _rewardText => widget.expGained > 0
+      ? '+${widget.expGained} EXP / 🪙+${GameProvider.dailyCoinReward}'
+      : '';
 
   Widget _buildExpGainBadge(ThemeData theme) {
     return Container(
@@ -224,10 +223,41 @@ class _CharacterReactionScreenState extends State<CharacterReactionScreen>
           const Text('⭐', style: TextStyle(fontSize: 24)),
           const SizedBox(width: 8),
           Text(
-            '+${widget.expGained} EXP 獲得！',
+            '$_rewardText 獲得！',
             style: theme.textTheme.titleMedium?.copyWith(
               color: Colors.amber.shade900,
               fontWeight: FontWeight.bold,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLevelUpBadge(ThemeData theme, int level) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+      decoration: BoxDecoration(
+        color: const Color(0xFFE8F7EC),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFF8BD39A)),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            'レベルアップ！ Lv.$level',
+            style: theme.textTheme.titleMedium?.copyWith(
+              color: const Color(0xFF26743A),
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            _rewardText,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: const Color(0xFF26743A),
+              fontWeight: FontWeight.w600,
             ),
           ),
         ],

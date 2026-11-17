@@ -19,71 +19,10 @@ enum FaceScale {
   double get expMultiplier {
     return 1.0;
   }
-
-  /// 体調に応じた歩数の閾値（100歩ごとのコイン獲得ベース）
-  int get stepThreshold {
-    switch (this) {
-      case FaceScale.veryBad:
-        return 30; // 体調が悪い日は30歩でOK
-      case FaceScale.bad:
-        return 50;
-      case FaceScale.neutral:
-        return 100;
-      case FaceScale.good:
-        return 100;
-      case FaceScale.veryGood:
-        return 100;
-    }
-  }
 }
 
-/// キャラクターの成長段階
-enum CharacterStage {
-  egg(0, 'たまご', '🥚'),
-  baby(1, 'ひよこ', '🐣'),
-  child(2, 'こども', '🐥'),
-  teen(3, 'せいちょう', '🐔'),
-  adult(4, 'おとな', '🦅'),
-  legend(5, 'でんせつ', '🦄');
-
-  const CharacterStage(this.level, this.name, this.emoji);
-  final int level;
-  final String name;
-  final String emoji;
-
-  /// level_table.csvのtotal_expに合わせた閾値
-  /// egg  : L1〜L5   (0〜750)
-  /// baby : L5〜L15  (750〜9650)
-  /// child: L15〜L30 (9650〜33900)
-  /// teen : L30〜L50 (33900〜94700)
-  /// adult: L50〜L80 (94700〜323650)
-  /// legend: L80〜   (323650〜)
-  static CharacterStage fromExp(int exp) {
-    if (exp < 750) return CharacterStage.egg;      // L1〜L5
-    if (exp < 9650) return CharacterStage.baby;    // L5〜L15
-    if (exp < 33900) return CharacterStage.child;  // L15〜L30
-    if (exp < 94700) return CharacterStage.teen;   // L30〜L50
-    if (exp < 323650) return CharacterStage.adult; // L50〜L80
-    return CharacterStage.legend;                  // L80〜
-  }
-
-  int get nextLevelExp {
-    switch (this) {
-      case CharacterStage.egg:
-        return 750;
-      case CharacterStage.baby:
-        return 9650;
-      case CharacterStage.child:
-        return 33900;
-      case CharacterStage.teen:
-        return 94700;
-      case CharacterStage.adult:
-        return 323650;
-      case CharacterStage.legend:
-        return 323650;
-    }
-  }
-}
+// ※ CharacterStage（たまご→でんせつの進化段階）は、
+//   プレイヤーレベル制に切り替えたため削除しました。
 
 /// ユーザーデータ
 class User {
@@ -102,27 +41,65 @@ class User {
   });
 }
 
-/// 日々の記録
+/// 1日分の記録（日付ごとに端末内へ保存し、きろく画面・CSV書き出しに使う）
+///
+/// 記録があること自体が「その日アプリを開いた」ことを表す。
+/// 将来セルフケアの項目を増やすときは、ここにフィールドを足して
+/// toJson / fromJson / GameProvider.exportCsv にも追加する。
 class DailyRecord {
-  String date;
-  int faceScale;
-  int steps;
-  bool toothBrushed;
+  /// 'yyyy-MM-dd'
+  final String date;
+
+  /// 体調（1〜5）。入力していない日は null
+  int? faceScale;
   int gargleCount;
-  bool bodyCare;
-  bool shower;
-  bool medicationTaken;
+  int gargleTarget;
+
+  /// ごはんをあげた回数
+  int feedCount;
+
+  /// なでた回数
+  int patCount;
+
+  /// 掃除した回数
+  int cleanCount;
 
   DailyRecord({
     required this.date,
-    required this.faceScale,
-    required this.steps,
-    required this.toothBrushed,
-    required this.gargleCount,
-    required this.bodyCare,
-    required this.shower,
-    required this.medicationTaken,
+    this.faceScale,
+    this.gargleCount = 0,
+    this.gargleTarget = 0,
+    this.feedCount = 0,
+    this.patCount = 0,
+    this.cleanCount = 0,
   });
+
+  FaceScale? get face => faceScale == null
+      ? null
+      : FaceScale.values.firstWhere(
+          (f) => f.value == faceScale,
+          orElse: () => FaceScale.neutral,
+        );
+
+  Map<String, dynamic> toJson() => {
+        'date': date,
+        'faceScale': faceScale,
+        'gargleCount': gargleCount,
+        'gargleTarget': gargleTarget,
+        'feedCount': feedCount,
+        'patCount': patCount,
+        'cleanCount': cleanCount,
+      };
+
+  factory DailyRecord.fromJson(Map<String, dynamic> json) => DailyRecord(
+        date: json['date'] as String,
+        faceScale: (json['faceScale'] as num?)?.toInt(),
+        gargleCount: (json['gargleCount'] as num?)?.toInt() ?? 0,
+        gargleTarget: (json['gargleTarget'] as num?)?.toInt() ?? 0,
+        feedCount: (json['feedCount'] as num?)?.toInt() ?? 0,
+        patCount: (json['patCount'] as num?)?.toInt() ?? 0,
+        cleanCount: (json['cleanCount'] as num?)?.toInt() ?? 0,
+      );
 }
 
 /// アイテムデータ
@@ -139,13 +116,12 @@ class Item {
 }
 
 /// 健康アクティビティ
-/// action_rewards.csvに合わせた値
 class HealthActivity {
   final String id;
   final String name;
   final String emoji;
   final int expReward;
-  final int coinReward;
+  final int coinReward; // 1回ごとにもらえるコイン
   final int maxCount; // 1日の最大実施回数
 
   const HealthActivity({
@@ -153,27 +129,18 @@ class HealthActivity {
     required this.name,
     required this.emoji,
     required this.expReward,
-    required this.coinReward,
+    this.coinReward = 0,
     this.maxCount = 1,
   });
 
   static const List<HealthActivity> all = [
-    HealthActivity(id: 'teeth', name: '歯磨き', emoji: '🪥', expReward: 10, coinReward: 1, maxCount: 1),
-    HealthActivity(id: 'gargle', name: 'うがい', emoji: '🫧', expReward: 5, coinReward: 1, maxCount: 5),
-    HealthActivity(id: 'body_care', name: '体拭き', emoji: '🧴', expReward: 10, coinReward: 1, maxCount: 1),
-    HealthActivity(id: 'shower', name: 'シャワー', emoji: '🚿', expReward: 15, coinReward: 2, maxCount: 1),
-    HealthActivity(id: 'medicine', name: 'お薬のめたね', emoji: '💊', expReward: 15, coinReward: 2, maxCount: 3),
+    HealthActivity(
+      id: 'gargle',
+      name: 'うがい',
+      emoji: '💧',
+      expReward: 20,
+      coinReward: 2, // 目標5〜8回 → 1日10〜16コイン
+      maxCount: 8,
+    ),
   ];
-}
-
-/// 歩数設定
-class StepConfig {
-  /// 歩数の上限値（これ以上はカウントしない）
-  static const int stepMax = 10000;
-
-  /// 未取得時のデフォルト歩数
-  static const int stepDefault = 0;
-
-  /// 同じ日付のデータは上書きする
-  static const bool overwriteSameDate = true;
 }

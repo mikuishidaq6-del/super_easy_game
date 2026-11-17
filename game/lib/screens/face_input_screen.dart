@@ -15,6 +15,7 @@ class FaceInputScreen extends StatefulWidget {
 class _FaceInputScreenState extends State<FaceInputScreen>
     with TickerProviderStateMixin {
   FaceScale? _selected;
+  bool _submitting = false;
   late AnimationController _pulseController;
   late Animation<double> _pulseAnimation;
 
@@ -23,6 +24,14 @@ class _FaceInputScreenState extends State<FaceInputScreen>
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final game = context.read<GameProvider>();
+      if (!game.canInputFaceToday && Navigator.of(context).canPop()) {
+        Navigator.of(context).pop();
+      }
+    });
+
     _pulseController = AnimationController(
       duration: const Duration(milliseconds: 1200),
       vsync: this,
@@ -40,6 +49,8 @@ class _FaceInputScreenState extends State<FaceInputScreen>
   }
 
   Future<void> _onFaceTap(FaceScale face) async {
+    if (_submitting) return; // 連打で2回記録されないようにする
+    _submitting = true;
     setState(() => _selected = face);
     await Future.delayed(const Duration(milliseconds: 250));
 
@@ -48,18 +59,16 @@ class _FaceInputScreenState extends State<FaceInputScreen>
     final expGained = await game.selectFaceScale(face);
 
     if (!mounted) return;
-    Navigator.of(context).pushReplacement(
-      PageRouteBuilder(
-        pageBuilder: (_, __, ___) => CharacterReactionScreen(
+    // キャラクターの反応画面へ。そこから「ホームへ」で育成画面に戻る
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute(
+        builder: (_) => CharacterReactionScreen(
           face: face,
           expGained: expGained,
+          leveledUp: game.lastActionLeveledUp,
         ),
-        transitionsBuilder: (_, animation, __, child) => FadeTransition(
-          opacity: animation,
-          child: child,
-        ),
-        transitionDuration: const Duration(milliseconds: 500),
       ),
+      (route) => false,
     );
   }
 
@@ -149,11 +158,11 @@ class _FaceInputScreenState extends State<FaceInputScreen>
               children: [
                 ScaleTransition(
                   scale: _pulseAnimation,
-                  child: _buildCharacterImage(game.characterStage),
+                  child: _buildCharacterImage(),
                 ),
                 const SizedBox(height: 10),
                 Text(
-                  game.characterStage.name,
+                  '子猫',
                   style: theme.textTheme.titleMedium?.copyWith(
                     fontWeight: FontWeight.w800,
                     color: const Color(0xFF222222),
@@ -226,8 +235,6 @@ class _FaceInputScreenState extends State<FaceInputScreen>
   }
 
   Widget _buildLevelInfo(GameProvider game, ThemeData theme) {
-    final stage = game.characterStage;
-
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(16),
@@ -239,35 +246,11 @@ class _FaceInputScreenState extends State<FaceInputScreen>
             children: [
               Expanded(
                 child: Text(
-                  '${stage.name} の成長',
+                  'プレイヤーレベル Lv.${game.playerLevel}',
                   style: theme.textTheme.titleSmall?.copyWith(
                     fontWeight: FontWeight.w800,
                     color: const Color(0xFF222222),
                   ),
-                ),
-              ),
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFFFE8A3),
-                  borderRadius: BorderRadius.circular(999),
-                  border: Border.all(color: const Color(0xFFF1C85C)),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Text('🪙', style: TextStyle(fontSize: 14)),
-                    const SizedBox(width: 4),
-                    Text(
-                      '${game.coins}',
-                      style: const TextStyle(
-                        color: Color(0xFF8B6413),
-                        fontWeight: FontWeight.w800,
-                        fontSize: 13,
-                      ),
-                    ),
-                  ],
                 ),
               ),
             ],
@@ -276,7 +259,7 @@ class _FaceInputScreenState extends State<FaceInputScreen>
           ClipRRect(
             borderRadius: BorderRadius.circular(999),
             child: LinearProgressIndicator(
-              value: game.levelProgress.clamp(0, 1),
+              value: game.playerLevelProgress,
               minHeight: 10,
               backgroundColor: const Color(0xFFE9EDF5),
               valueColor: const AlwaysStoppedAnimation<Color>(
@@ -297,8 +280,8 @@ class _FaceInputScreenState extends State<FaceInputScreen>
     );
   }
 
-  Widget _buildCharacterImage(CharacterStage stage) {
-    final imagePath = _getStageImage(stage);
+  Widget _buildCharacterImage() {
+    const imagePath = 'assets/images/cat_stage_3.png';
 
     return SizedBox(
       height: 140,
@@ -313,23 +296,6 @@ class _FaceInputScreenState extends State<FaceInputScreen>
         },
       ),
     );
-  }
-
-  String _getStageImage(CharacterStage stage) {
-    switch (stage) {
-      case CharacterStage.egg:
-        return 'assets/images/cat_stage_1.png';
-      case CharacterStage.baby:
-        return 'assets/images/cat_stage_2.png';
-      case CharacterStage.child:
-        return 'assets/images/cat_stage_3.png';
-      case CharacterStage.teen:
-        return 'assets/images/cat_stage_4.png';
-      case CharacterStage.adult:
-        return 'assets/images/cat_stage_5.png';
-      case CharacterStage.legend:
-        return 'assets/images/cat_stage_6.png';
-    }
   }
 
   BoxDecoration _cardDecoration() {
