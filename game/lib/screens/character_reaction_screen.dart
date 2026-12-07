@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+
 import '../models/game_models.dart';
 import '../providers/game_provider.dart';
+import '../theme/app_theme.dart';
+import '../widgets/ui.dart';
 import 'home_screen.dart';
 
-/// キャラクター反応画面：フェイス入力後に表示
+/// 体調入力のあと：猫がひとこと返して、もらったEXPとコインを見せる
 class CharacterReactionScreen extends StatefulWidget {
   final FaceScale face;
   final int expGained;
@@ -23,80 +26,48 @@ class CharacterReactionScreen extends StatefulWidget {
 }
 
 class _CharacterReactionScreenState extends State<CharacterReactionScreen>
-    with TickerProviderStateMixin {
-  /// 育成キャラクターの画像（進化なし・全レベル共通）
-  static const _characterImage = 'assets/images/cat_stage_3.png';
-
-  late AnimationController _bounceController;
-  late AnimationController _fadeController;
-  late Animation<double> _bounceAnim;
-  late Animation<double> _fadeAnim;
-  late Animation<Offset> _slideAnim;
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _enter = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 900),
+  );
+  late final CurvedAnimation _bounce = CurvedAnimation(
+      parent: _enter, curve: const Interval(0, 0.7, curve: Curves.elasticOut));
+  late final CurvedAnimation _fade = CurvedAnimation(
+      parent: _enter, curve: const Interval(0.35, 1, curve: Curves.easeOut));
 
   @override
   void initState() {
     super.initState();
-    _bounceController = AnimationController(
-      duration: const Duration(milliseconds: 800),
-      vsync: this,
-    );
-    _fadeController = AnimationController(
-      duration: const Duration(milliseconds: 600),
-      vsync: this,
-    );
-
-    _bounceAnim = TweenSequence<double>([
-      TweenSequenceItem(tween: Tween(begin: 0.0, end: 1.2), weight: 60),
-      TweenSequenceItem(tween: Tween(begin: 1.2, end: 0.9), weight: 20),
-      TweenSequenceItem(tween: Tween(begin: 0.9, end: 1.0), weight: 20),
-    ]).animate(CurvedAnimation(
-      parent: _bounceController,
-      curve: Curves.easeOut,
-    ));
-
-    _fadeAnim = Tween<double>(begin: 0.0, end: 1.0).animate(
-      CurvedAnimation(parent: _fadeController, curve: Curves.easeIn),
-    );
-    _slideAnim = Tween<Offset>(
-      begin: const Offset(0, 0.3),
-      end: Offset.zero,
-    ).animate(
-      CurvedAnimation(parent: _fadeController, curve: Curves.easeOut),
-    );
-
-    Future.delayed(const Duration(milliseconds: 200), () {
-      if (mounted) _bounceController.forward();
-    });
-    Future.delayed(const Duration(milliseconds: 600), () {
-      if (mounted) _fadeController.forward();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (MediaQuery.disableAnimationsOf(context)) {
+        _enter.value = 1;
+      } else {
+        _enter.forward();
+      }
     });
   }
 
   @override
   void dispose() {
-    _bounceController.dispose();
-    _fadeController.dispose();
+    _bounce.dispose();
+    _fade.dispose();
+    _enter.dispose();
     super.dispose();
   }
 
-  Color _getBgColor() {
-    switch (widget.face) {
-      case FaceScale.veryBad:
-        return const Color(0xFFE8EAF6);
-      case FaceScale.bad:
-        return const Color(0xFFE3F2FD);
-      case FaceScale.neutral:
-        return const Color(0xFFF1F8E9);
-      case FaceScale.good:
-        return const Color(0xFFFFF9C4);
-      case FaceScale.veryGood:
-        return const Color(0xFFFFE0B2);
-    }
-  }
+  /// 体調ごとの、画面上部のやわらかい色
+  Color get _tint => switch (widget.face) {
+        FaceScale.veryBad => const Color(0xFFE6E8F4),
+        FaceScale.bad => const Color(0xFFE3EEF8),
+        FaceScale.neutral => const Color(0xFFE9F2E8),
+        FaceScale.good => const Color(0xFFFBF1D8),
+        FaceScale.veryGood => const Color(0xFFFCE6D6),
+      };
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final game = context.watch<GameProvider>();
 
     return Scaffold(
@@ -105,96 +76,44 @@ class _CharacterReactionScreenState extends State<CharacterReactionScreen>
           gradient: LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
-            colors: [
-              _getBgColor(),
-              theme.colorScheme.surface,
-            ],
+            colors: [_tint, AppColors.canvas],
+            stops: const [0, 0.7],
           ),
         ),
         child: SafeArea(
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 24),
+            padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
             child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                // キャラクターバウンスアニメ
+                const Spacer(flex: 2),
+                FadeTransition(
+                  opacity: _fade,
+                  child: SpeechBubble(widget.face.characterMessage, fontSize: 19),
+                ),
+                const SizedBox(height: 6),
                 ScaleTransition(
-                  scale: _bounceAnim,
-                  child: Image.asset(
-                    _characterImage,
-                    height: 160,
-                    fit: BoxFit.contain,
-                    errorBuilder: (_, __, ___) => const Text(
-                      '🐱',
-                      style: TextStyle(fontSize: 100),
-                    ),
-                  ),
+                  scale: _bounce,
+                  alignment: Alignment.bottomCenter,
+                  child: const CatImage(height: 190),
                 ),
                 const SizedBox(height: 24),
-                // キャラクターの一言
                 FadeTransition(
-                  opacity: _fadeAnim,
-                  child: SlideTransition(
-                    position: _slideAnim,
-                    child: Column(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 24, vertical: 16),
-                          decoration: BoxDecoration(
-                            color: Colors.white.withOpacity(0.9),
-                            borderRadius: BorderRadius.circular(20),
-                            boxShadow: [
-                              BoxShadow(
-                                color: Colors.black.withOpacity(0.08),
-                                blurRadius: 12,
-                                offset: const Offset(0, 4),
-                              ),
-                            ],
-                          ),
-                          child: Text(
-                            widget.face.characterMessage,
-                            style: theme.textTheme.titleLarge?.copyWith(
-                              fontWeight: FontWeight.bold,
-                              color: theme.colorScheme.onSurface,
-                            ),
-                            textAlign: TextAlign.center,
-                          ),
-                        ),
-                        const SizedBox(height: 24),
-                        // 経験値・コイン獲得表示
-                        if (widget.leveledUp)
-                          _buildLevelUpBadge(theme, game.playerLevel)
-                        else if (widget.expGained > 0)
-                          _buildExpGainBadge(theme)
-                        else
-                          Text(
-                            '今日の調子を更新したよ',
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              color: theme.colorScheme.onSurfaceVariant,
-                            ),
-                          ),
-                        const SizedBox(height: 40),
-                        // ホームへ進むボタン
-                        SizedBox(
-                          width: double.infinity,
-                          child: ElevatedButton(
-                            onPressed: () => Navigator.of(context)
-                                .pushAndRemoveUntil(
-                                  MaterialPageRoute(
-                                    builder: (_) => const HomeScreen(),
-                                  ),
-                                  (route) => false,
-                                ),
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: theme.colorScheme.primary,
-                              foregroundColor: theme.colorScheme.onPrimary,
-                            ),
-                            child: const Text('ホームへ'),
-                          ),
-                        ),
-                      ],
+                  opacity: _fade,
+                  child: _Rewards(
+                    expGained: widget.expGained,
+                    leveledUp: widget.leveledUp,
+                    level: game.playerLevel,
+                  ),
+                ),
+                const Spacer(flex: 3),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    onPressed: () => Navigator.of(context).pushAndRemoveUntil(
+                      MaterialPageRoute(builder: (_) => const HomeScreen()),
+                      (route) => false,
                     ),
+                    child: const Text('ホームへ'),
                   ),
                 ),
               ],
@@ -204,63 +123,65 @@ class _CharacterReactionScreenState extends State<CharacterReactionScreen>
       ),
     );
   }
+}
 
-  String get _rewardText => widget.expGained > 0
-      ? '+${widget.expGained} EXP / 🪙+${GameProvider.dailyCoinReward}'
-      : '';
+class _Rewards extends StatelessWidget {
+  final int expGained;
+  final bool leveledUp;
+  final int level;
 
-  Widget _buildExpGainBadge(ThemeData theme) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-      decoration: BoxDecoration(
-        color: Colors.amber.shade100,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.amber.shade400),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Text('⭐', style: TextStyle(fontSize: 24)),
-          const SizedBox(width: 8),
-          Text(
-            '$_rewardText 獲得！',
-            style: theme.textTheme.titleMedium?.copyWith(
-              color: Colors.amber.shade900,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
+  const _Rewards({
+    required this.expGained,
+    required this.leveledUp,
+    required this.level,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    if (expGained <= 0) {
+      return const Text('今日の調子を更新しました', style: AppText.bodySub);
+    }
+    return Column(
+      children: [
+        if (leveledUp) ...[
+          Text('レベルアップ！ Lv.$level',
+              style: AppText.title.copyWith(color: AppColors.primary)),
+          const SizedBox(height: 10),
         ],
-      ),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          alignment: WrapAlignment.center,
+          children: [
+            _Chip(text: '+$expGained EXP', color: AppColors.primarySoft),
+            _Chip(
+                text: '🪙 +${GameProvider.dailyCoinReward}',
+                color: AppColors.coinSoft),
+          ],
+        ),
+      ],
     );
   }
+}
 
-  Widget _buildLevelUpBadge(ThemeData theme, int level) {
+class _Chip extends StatelessWidget {
+  final String text;
+  final Color color;
+
+  const _Chip({required this.text, required this.color});
+
+  @override
+  Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       decoration: BoxDecoration(
-        color: const Color(0xFFE8F7EC),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFF8BD39A)),
+        color: color,
+        borderRadius: BorderRadius.circular(AppRadius.pill),
       ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            'レベルアップ！ Lv.$level',
-            style: theme.textTheme.titleMedium?.copyWith(
-              color: const Color(0xFF26743A),
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            _rewardText,
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: const Color(0xFF26743A),
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ],
+      child: Text(
+        text,
+        style: const TextStyle(
+            fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.ink),
       ),
     );
   }

@@ -2,9 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../providers/game_provider.dart';
+import '../theme/app_theme.dart';
+import '../widgets/terms.dart';
 import '../widgets/transplant_date_picker.dart';
+import '../widgets/ui.dart';
 
-/// 設定画面：プレイヤー名と輸注日を変更する
+/// 設定画面：ニックネームと輸注日を変更する
 /// （輸注日は治療の都合で延期になることがあるため）
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -39,9 +42,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _save() async {
+    final messenger = ScaffoldMessenger.of(context)..hideCurrentSnackBar();
     if (_nameController.text.trim().isEmpty || _transplantDate == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('プレイヤー名と輸注日を入力してください')),
+      messenger.showSnackBar(
+        const SnackBar(content: Text('ニックネームと輸注日を入力してください')),
       );
       return;
     }
@@ -53,9 +57,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       transplantDate: _transplantDate!,
     );
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('保存しました')),
-    );
+    messenger.showSnackBar(const SnackBar(content: Text('保存しました')));
     Navigator.of(context).pop();
   }
 
@@ -67,66 +69,85 @@ class _SettingsScreenState extends State<SettingsScreen> {
         !DateUtils.isSameDay(_transplantDate, game.transplantDate);
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF6F7FB),
-      appBar: AppBar(
-        title: const Text('設定'),
-        centerTitle: true,
-        backgroundColor: const Color(0xFFF6F7FB),
-        surfaceTintColor: Colors.transparent,
-      ),
+      appBar: AppBar(title: const Text('設定')),
       body: SafeArea(
+        top: false,
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
+          padding: const EdgeInsets.fromLTRB(24, 8, 24, 32),
           children: [
-            TextField(
-              controller: _nameController,
-              maxLength: 20,
-              decoration: const InputDecoration(
-                labelText: 'プレイヤー名',
-                hintText: 'ニックネーム',
-                border: OutlineInputBorder(),
+            FieldBlock(
+              label: 'ニックネーム',
+              child: TextField(
+                controller: _nameController,
+                maxLength: 20,
+                style: AppText.body.copyWith(fontWeight: FontWeight.w700),
+                decoration: const InputDecoration(counterText: ''),
               ),
             ),
-            const SizedBox(height: 12),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('輸注日'),
-              subtitle: Text(
-                _transplantDate == null
-                    ? '日付を選択してください'
+            const SizedBox(height: 24),
+            FieldBlock(
+              label: '輸注日',
+              helper: '延期などで日にちが変わったら、ここで変更してください。',
+              child: PickerField(
+                value: _transplantDate == null
+                    ? null
                     : formatJapaneseDate(_transplantDate!),
+                placeholder: '日付を選ぶ',
+                icon: Icons.calendar_today_outlined,
+                onTap: _pickDate,
               ),
-              trailing: const Icon(Icons.calendar_today_outlined),
-              onTap: _pickDate,
             ),
-            if (changedDate)
-              Container(
-                margin: const EdgeInsets.only(top: 4),
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFFFF4EA),
-                  borderRadius: BorderRadius.circular(12),
-                ),
+            if (changedDate) ...[
+              const SizedBox(height: 12),
+              Panel(
+                color: AppColors.warnSoft,
+                borderColor: AppColors.warnLine,
+                padding: const EdgeInsets.all(14),
                 child: Text(
                   '輸注日を ${formatJapaneseDate(game.transplantDate!)} から '
-                  '${formatJapaneseDate(_transplantDate!)} に変更します。\n'
+                  '${formatJapaneseDate(_transplantDate!)} に変更します。'
                   'これまでの記録はそのまま残ります。',
-                  style: const TextStyle(fontSize: 13, height: 1.5),
+                  style: AppText.body.copyWith(fontSize: 14),
                 ),
               ),
-            const SizedBox(height: 24),
+            ],
+            const SizedBox(height: 28),
             FilledButton(
               onPressed: _saving ? null : _save,
-              style: FilledButton.styleFrom(
-                padding: const EdgeInsets.symmetric(vertical: 16),
-              ),
               child: _saving
                   ? const SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2),
+                      width: 22,
+                      height: 22,
+                      child: CircularProgressIndicator(
+                          strokeWidth: 2.5, color: Colors.white),
                     )
                   : const Text('保存する'),
+            ),
+            const SizedBox(height: 40),
+            const HomeScreenTip(),
+            const SizedBox(height: 12),
+            Panel(
+              padding: EdgeInsets.zero,
+              child: ListTile(
+                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(AppRadius.panel),
+                ),
+                leading: const Icon(Icons.description_outlined,
+                    color: AppColors.primary),
+                title: Text('ご利用にあたって',
+                    style: AppText.body.copyWith(fontWeight: FontWeight.w700)),
+                subtitle: const Text('医療行為ではないこと・データの保存場所など',
+                    style: AppText.small),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => showTermsDialog(context),
+              ),
+            ),
+            const SizedBox(height: 20),
+            const Text(
+              '移植支援アプリβ',
+              textAlign: TextAlign.center,
+              style: AppText.small,
             ),
           ],
         ),

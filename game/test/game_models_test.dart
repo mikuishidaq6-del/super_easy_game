@@ -310,7 +310,6 @@ void main() {
       await provider.saveProfile(
         playerName: 'たくと',
         transplantDate: DateTime(2026, 11, 1),
-        usagePurpose: 'キャラクターを育てたい',
         privacyConsent: true,
       );
       await provider.selectFaceScale(FaceScale.good);

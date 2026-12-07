@@ -1,7 +1,13 @@
+import 'dart:async';
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import '../providers/game_provider.dart';
+
 import '../models/game_models.dart';
+import '../providers/game_provider.dart';
+import '../theme/app_theme.dart';
+import '../widgets/ui.dart';
 
 /// うがい記録画面
 class ActivityScreen extends StatefulWidget {
@@ -12,461 +18,248 @@ class ActivityScreen extends StatefulWidget {
 }
 
 class _ActivityScreenState extends State<ActivityScreen> {
-  static const double _pageHorizontalPadding = 16;
+  static final _gargle =
+      HealthActivity.all.firstWhere((a) => a.id == 'gargle');
 
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-
-    return Scaffold(
-      backgroundColor: const Color(0xFFF6F7FB),
-      appBar: AppBar(
-        title: Text(
-          'うがい記録',
-          style: theme.textTheme.titleLarge?.copyWith(
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-        centerTitle: true,
-        elevation: 0,
-        backgroundColor: const Color(0xFFF6F7FB),
-        surfaceTintColor: Colors.transparent,
-      ),
-      body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(
-            _pageHorizontalPadding,
-            8,
-            _pageHorizontalPadding,
-            24,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const SizedBox(height: 8),
-              _ActivityCard(activity: HealthActivity.all.first),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _ActivityCard extends StatefulWidget {
-  final HealthActivity activity;
-
-  const _ActivityCard({required this.activity});
-
-  @override
-  State<_ActivityCard> createState() => _ActivityCardState();
-}
-
-class _ActivityCardState extends State<_ActivityCard>
-    with SingleTickerProviderStateMixin {
-  late AnimationController _controller;
-  late Animation<double> _scaleAnim;
-  String? _feedbackMessage;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-      duration: const Duration(milliseconds: 220),
-      vsync: this,
-    );
-    _scaleAnim = Tween<double>(begin: 1.0, end: 1.02).animate(
-      CurvedAnimation(
-        parent: _controller,
-        curve: Curves.easeOutCubic,
-      ),
-    );
-  }
+  String? _feedback;
+  Timer? _feedbackTimer;
+  bool _busy = false;
 
   @override
   void dispose() {
-    _controller.dispose();
+    _feedbackTimer?.cancel();
     super.dispose();
   }
 
-  Future<void> _onTap(GameProvider game) async {
-    final expGained = await game.recordActivity(widget.activity);
-    if (expGained > 0) {
-      _controller.forward().then((_) => _controller.reverse());
-      setState(() {
-        _feedbackMessage = '+$expGained EXP';
-        if (game.lastActionLeveledUp) {
-          _feedbackMessage = 'レベルアップ！ +$expGained EXP';
-        }
-      });
-      await Future.delayed(const Duration(seconds: 2));
-      if (mounted) {
-        setState(() => _feedbackMessage = null);
-      }
-    }
+  Future<void> _record(GameProvider game) async {
+    if (_busy) return;
+    _busy = true;
+    final exp = await game.recordActivity(_gargle);
+    _busy = false;
+    if (!mounted || exp <= 0) return;
+
+    _feedbackTimer?.cancel();
+    setState(() {
+      _feedback = game.lastActionLeveledUp
+          ? 'レベルアップ！ Lv.${game.playerLevel}'
+          : '+$exp EXP　🪙+${_gargle.coinReward}';
+    });
+    _feedbackTimer = Timer(const Duration(milliseconds: 2200), () {
+      if (mounted) setState(() => _feedback = null);
+    });
   }
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final game = context.watch<GameProvider>();
-
-    if (widget.activity.id == 'gargle') {
-      return _GargleCard(activity: widget.activity);
-    }
-    final isDone = game.isActivityDone(widget.activity.id);
-
-    return ScaleTransition(
-      scale: _scaleAnim,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 250),
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: isDone ? const Color(0xFFF0FAF2) : Colors.white,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(
-            color: isDone ? const Color(0xFFB9E7C0) : const Color(0xFFE8EAF0),
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withOpacity(0.04),
-              blurRadius: 14,
-              offset: const Offset(0, 6),
-            ),
-          ],
-        ),
-        child: Row(
-          children: [
-            _ActivityIcon(
-              emoji: widget.activity.emoji,
-              isDone: isDone,
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    widget.activity.name,
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w800,
-                      color: const Color(0xFF222222),
-                      decoration: isDone ? TextDecoration.lineThrough : null,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 180),
-                    child: Text(
-                      _feedbackMessage ??
-                          '+${widget.activity.expReward} EXP',
-                      key: ValueKey(_feedbackMessage ?? 'default'),
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: _feedbackMessage != null
-                            ? const Color(0xFF2E9B52)
-                            : const Color(0xFF7A7F8A),
-                        fontWeight: _feedbackMessage != null
-                            ? FontWeight.w700
-                            : FontWeight.w500,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 12),
-            isDone
-                ? Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 9,
-                    ),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFDFF5E4),
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                    child: const Text(
-                      '完了',
-                      style: TextStyle(
-                        color: Color(0xFF2E7D32),
-                        fontWeight: FontWeight.w700,
-                        fontSize: 12,
-                      ),
-                    ),
-                  )
-                : FilledButton(
-                    onPressed: () => _onTap(game),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: const Color(0xFF5A67D8),
-                      foregroundColor: Colors.white,
-                      elevation: 0,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 18,
-                        vertical: 12,
-                      ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                    ),
-                    child: const Text(
-                      '記録',
-                      style: TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                  ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _ActivityIcon extends StatelessWidget {
-  final String emoji;
-  final bool isDone;
-  final double size;
-
-  const _ActivityIcon({
-    required this.emoji,
-    required this.isDone,
-    this.size = 56,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Stack(
-      clipBehavior: Clip.none,
-      children: [
-        Container(
-          width: size,
-          height: size,
-          decoration: BoxDecoration(
-            color: isDone ? const Color(0xFFE8F7EC) : const Color(0xFFF5F6FA),
-            borderRadius: BorderRadius.circular(16),
-          ),
-          alignment: Alignment.center,
-          child: Text(
-            emoji,
-            style: TextStyle(fontSize: size * 0.5),
-          ),
-        ),
-        if (isDone)
-          Positioned(
-            right: -4,
-            bottom: -4,
-            child: Container(
-              width: 22,
-              height: 22,
-              decoration: const BoxDecoration(
-                color: Color(0xFF34A853),
-                shape: BoxShape.circle,
-              ),
-              alignment: Alignment.center,
-              child: const Icon(
-                Icons.check,
-                size: 13,
-                color: Colors.white,
-              ),
-            ),
-          ),
-      ],
-    );
-  }
-}
-
-/// うがいは体調に応じて目標回数が変わる専用カード
-class _GargleCard extends StatefulWidget {
-  final HealthActivity activity;
-
-  const _GargleCard({required this.activity});
-
-  @override
-  State<_GargleCard> createState() => _GargleCardState();
-}
-
-class _GargleCardState extends State<_GargleCard> {
-  String? _feedbackMessage;
-
-  Future<void> _onTap(GameProvider game) async {
-    final expGained = await game.recordActivity(widget.activity);
-    if (expGained > 0) {
-      setState(() {
-        _feedbackMessage =
-            '+$expGained EXP';
-        if (game.lastActionLeveledUp) {
-          _feedbackMessage = 'レベルアップ！ +$expGained EXP';
-        }
-      });
-      await Future.delayed(const Duration(seconds: 2));
-      if (mounted) {
-        setState(() => _feedbackMessage = null);
-      }
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final game = context.watch<GameProvider>();
     final count = game.gargleCount;
     final target = game.gargleTargetForToday();
-    final isDone = count >= target;
-    final dotCount = target.clamp(1, 12);
+    final done = count >= target;
+    final face = game.todayFaceScale;
 
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 250),
-      padding: const EdgeInsets.all(22),
-      decoration: BoxDecoration(
-        color: isDone ? const Color(0xFFF0FAF2) : Colors.white,
-        borderRadius: BorderRadius.circular(28),
-        border: Border.all(
-          color: isDone ? const Color(0xFFB9E7C0) : const Color(0xFFE8EAF0),
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.05),
-            blurRadius: 18,
-            offset: const Offset(0, 10),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              _ActivityIcon(
-                emoji: widget.activity.emoji,
-                isDone: isDone,
-                size: 72,
-              ),
-              const SizedBox(width: 18),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      widget.activity.name,
-                      style: theme.textTheme.titleLarge?.copyWith(
-                        fontWeight: FontWeight.w900,
-                        color: const Color(0xFF222222),
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      '1回ごとに +${widget.activity.expReward} EXP',
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        color: const Color(0xFF5B6472),
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+    final subtitle = face == null
+        ? '今日の目標は $target回'
+        : '今日の目標は $target回（体調 ${face.emoji} ${face.label}）';
+
+    return Scaffold(
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 28),
+          children: [
+            ScreenHeading(title: 'うがい', subtitle: subtitle),
+            if (face == null) ...[
+              const SizedBox(height: 4),
+              const Text('体調を入力すると、その日に合った目標になります。',
+                  style: AppText.small),
             ],
-          ),
-          const SizedBox(height: 20),
-          Row(
-            children: List.generate(dotCount, (i) {
-              final filled = i < count;
-              return Expanded(
-                child: Padding(
-                  padding: EdgeInsets.only(right: i == dotCount - 1 ? 0 : 6),
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 250),
-                    height: 52,
-                    decoration: BoxDecoration(
-                      color: filled
-                          ? const Color(0xFF5AAAE7)
-                          : const Color(0xFFF1F4F8),
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(
-                        color: filled
-                            ? const Color(0xFF5AAAE7)
-                            : const Color(0xFFE0E5EB),
-                      ),
-                    ),
-                    alignment: Alignment.center,
-                    child: Text(
-                      filled ? '✓' : '${i + 1}',
-                      style: TextStyle(
-                        color: filled ? Colors.white : const Color(0xFF8B93A1),
-                        fontSize: 15,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                  ),
-                ),
-              );
-            }),
-          ),
-          const SizedBox(height: 14),
-          Text(
-            '今日の記録：$count / $target回',
-            style: theme.textTheme.titleMedium?.copyWith(
-              color: const Color(0xFF2C3A4A),
-              fontWeight: FontWeight.w800,
-            ),
-          ),
-          const SizedBox(height: 14),
-          if (_feedbackMessage != null)
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(vertical: 14),
-              decoration: BoxDecoration(
-                color: const Color(0xFFEAF8EF),
-                borderRadius: BorderRadius.circular(18),
-              ),
-              child: Text(
-                _feedbackMessage!,
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color: Color(0xFF2E9B52),
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            )
-          else if (!isDone)
+            const SizedBox(height: 28),
+            Center(child: _GargleRing(count: count, target: target)),
+            const SizedBox(height: 20),
+            // ごほうびの表示。高さを固定して、出ても下のボタンが動かないようにする
             SizedBox(
-              width: double.infinity,
-              child: OutlinedButton.icon(
-                onPressed: () => _onTap(game),
-                icon: const Icon(Icons.water_drop_outlined, size: 22),
-                label: const Text(
-                  'うがいを記録する',
-                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18),
-                ),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: const Color(0xFF2B90D9),
-                  side: const BorderSide(
-                    color: Color(0xFFB8D8EE),
-                  ),
-                  backgroundColor: const Color(0xFFF9FCFF),
-                  padding: const EdgeInsets.symmetric(vertical: 18),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(18),
-                  ),
-                ),
-              ),
-            )
-          else
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(vertical: 16),
-              decoration: BoxDecoration(
-                color: const Color(0xFFDFF5E4),
-                borderRadius: BorderRadius.circular(18),
-              ),
-              child: const Text(
-                '今日のうがい完了',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: Color(0xFF2E7D32),
-                  fontWeight: FontWeight.w800,
-                  fontSize: 18,
+              height: 40,
+              child: Center(
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 200),
+                  child: _feedback == null
+                      ? const SizedBox.shrink()
+                      : _RewardChip(key: ValueKey(_feedback), text: _feedback!),
                 ),
               ),
             ),
-        ],
+            const SizedBox(height: 8),
+            SizedBox(
+              height: 64,
+              child: done
+                  ? Container(
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: AppColors.goodSoft,
+                        borderRadius: BorderRadius.circular(AppRadius.control),
+                      ),
+                      child: Text(
+                        '今日のうがい、ぜんぶできました',
+                        style: AppText.headline.copyWith(color: AppColors.good),
+                      ),
+                    )
+                  : FilledButton.icon(
+                      onPressed: () => _record(game),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: AppColors.water,
+                        textStyle: AppText.button.copyWith(fontSize: 18),
+                      ),
+                      icon: const Icon(Icons.water_drop, size: 24),
+                      label: const Text('うがいした'),
+                    ),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              '1回ごとに +${_gargle.expReward} EXP と 🪙${_gargle.coinReward}',
+              textAlign: TextAlign.center,
+              style: AppText.label,
+            ),
+            const SizedBox(height: 32),
+            const Panel(
+              color: AppColors.waterSoft,
+              borderColor: AppColors.waterSoft,
+              child: Text(
+                'うがいは、口の中を清潔に保つための大切なセルフケアです。体調がつらい日は、目標の回数が少なくなります。',
+                style: AppText.body,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 今日の回数と目標を表す輪
+class _GargleRing extends StatelessWidget {
+  final int count;
+  final int target;
+
+  const _GargleRing({required this.count, required this.target});
+
+  @override
+  Widget build(BuildContext context) {
+    final progress = target > 0 ? (count / target).clamp(0.0, 1.0) : 0.0;
+    final left = max(0, target - count);
+
+    return Semantics(
+      label: 'うがい 今日 $count回 目標 $target回',
+      excludeSemantics: true,
+      child: SizedBox(
+        width: 224,
+        height: 224,
+        child: TweenAnimationBuilder<double>(
+          tween: Tween(begin: 0, end: progress),
+          duration: const Duration(milliseconds: 500),
+          curve: Curves.easeOutCubic,
+          builder: (context, value, child) => CustomPaint(
+            painter: _RingPainter(progress: value, segments: target),
+            child: child,
+          ),
+          child: Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  '$count',
+                  style: const TextStyle(
+                    fontSize: 64,
+                    height: 1.05,
+                    fontWeight: FontWeight.w900,
+                    color: AppColors.ink,
+                    fontFeatures: [FontFeature.tabularFigures()],
+                  ),
+                ),
+                Text('/ $target回', style: AppText.headline.copyWith(color: AppColors.inkSub)),
+                const SizedBox(height: 4),
+                Text(
+                  left == 0 ? '達成！' : 'あと$left回',
+                  style: AppText.label.copyWith(
+                    color: left == 0 ? AppColors.good : AppColors.water,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _RingPainter extends CustomPainter {
+  final double progress;
+
+  /// 目標の回数ぶん、輪に小さな切れ目を入れる
+  final int segments;
+
+  _RingPainter({required this.progress, required this.segments});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const stroke = 18.0;
+    final rect = (Offset.zero & size).deflate(stroke / 2);
+    final track = Paint()
+      ..color = AppColors.waterSoft
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = stroke;
+    canvas.drawArc(rect, 0, pi * 2, false, track);
+
+    if (progress > 0) {
+      final fill = Paint()
+        ..color = progress >= 1 ? AppColors.good : AppColors.water
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = stroke
+        ..strokeCap = StrokeCap.round;
+      canvas.drawArc(rect, -pi / 2, pi * 2 * progress, false, fill);
+    }
+
+    // 区切り（1回ぶんずつ）
+    if (segments > 1) {
+      final tick = Paint()
+        ..color = AppColors.surface
+        ..strokeWidth = 3;
+      final c = size.center(Offset.zero);
+      final rOut = size.width / 2;
+      final rIn = rOut - stroke;
+      for (var i = 0; i < segments; i++) {
+        final a = -pi / 2 + pi * 2 * i / segments;
+        canvas.drawLine(
+          c + Offset(cos(a), sin(a)) * rIn,
+          c + Offset(cos(a), sin(a)) * rOut,
+          tick,
+        );
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _RingPainter old) =>
+      old.progress != progress || old.segments != segments;
+}
+
+class _RewardChip extends StatelessWidget {
+  final String text;
+
+  const _RewardChip({super.key, required this.text});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      decoration: BoxDecoration(
+        color: AppColors.coinSoft,
+        borderRadius: BorderRadius.circular(AppRadius.pill),
+      ),
+      child: Text(
+        text,
+        style: const TextStyle(
+            fontSize: 15, fontWeight: FontWeight.w800, color: AppColors.ink),
       ),
     );
   }

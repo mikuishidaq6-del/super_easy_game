@@ -3,14 +3,15 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 
 import '../models/game_models.dart';
+import '../theme/app_theme.dart';
 
-// グラフの色（アプリ内の体調カード・うがいカードと同じ色）
-const _faceColor = Color(0xFFA98FEF);
-const _gargleColor = Color(0xFF5AAAE7);
-const _gridColor = Color(0xFFE9EDF5);
-const _axisTextColor = Color(0xFF8A90A0);
-const _targetColor = Color(0xFF6F7683);
-const _selectedBandColor = Color(0xFFF3F4F8);
+// グラフの色（アプリ全体の色と同じ。体調＝藤、うがい＝水色）
+const _faceColor = AppColors.primary;
+const _gargleColor = AppColors.water;
+const _gridColor = AppColors.line;
+const _axisTextColor = AppColors.inkMuted;
+const _targetColor = AppColors.ink;
+const _selectedBandColor = AppColors.primarySoft;
 
 // 2つのグラフで左右の余白をそろえて、日付の位置を一致させる
 const _padLeft = 34.0;
@@ -127,8 +128,7 @@ class _RecordChartsState extends State<RecordCharts> {
               child: Text(
                 _periodLabel(days),
                 textAlign: TextAlign.center,
-                style:
-                    const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+                style: AppText.headline.copyWith(fontSize: 16),
               ),
             ),
             IconButton(
@@ -224,22 +224,18 @@ class _ChartCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+      padding: const EdgeInsets.fromLTRB(12, 14, 12, 8),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFE7EAF1)),
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(AppRadius.panel),
+        border: Border.all(color: AppColors.line),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Text(
-                title,
-                style:
-                    const TextStyle(fontSize: 15, fontWeight: FontWeight.w900),
-              ),
+              Text(title, style: AppText.headline.copyWith(fontSize: 15)),
               const Spacer(),
               if (trailing != null) trailing!,
             ],
@@ -269,10 +265,7 @@ class _TargetLegend extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 4),
-        const Text(
-          'その日の目標',
-          style: TextStyle(fontSize: 11, color: _axisTextColor),
-        ),
+        const Text('その日の目標', style: AppText.small),
       ],
     );
   }
@@ -319,26 +312,21 @@ class _SelectedDayCard extends StatelessWidget {
     }
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       decoration: BoxDecoration(
-        color: const Color(0xFFFFF9F0),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFE7CFAF)),
+        color: AppColors.primarySoft,
+        borderRadius: BorderRadius.circular(AppRadius.control),
       ),
       child: Row(
         children: [
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(dateText,
-                  style: const TextStyle(
-                      fontSize: 14, fontWeight: FontWeight.w900)),
+              Text(dateText, style: AppText.headline.copyWith(fontSize: 14)),
               if (dayText != null)
                 Text(dayText,
-                    style: const TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        color: Color(0xFFB0662B))),
+                    style: AppText.small.copyWith(
+                        color: AppColors.day, fontWeight: FontWeight.w800)),
             ],
           ),
           const SizedBox(width: 16),
@@ -346,12 +334,11 @@ class _SelectedDayCard extends StatelessWidget {
             child: Text(
               faceText,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+              style: AppText.body.copyWith(fontSize: 14, fontWeight: FontWeight.w700),
             ),
           ),
           Text(gargleText,
-              style:
-                  const TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
+              style: AppText.body.copyWith(fontSize: 14, fontWeight: FontWeight.w800)),
         ],
       ),
     );
@@ -374,7 +361,7 @@ void _drawText(
   Canvas canvas,
   String text,
   Offset anchor, {
-  double fontSize = 10,
+  double fontSize = 11,
   Color color = _axisTextColor,
   TextAlign align = TextAlign.center,
   FontWeight weight = FontWeight.w600,
@@ -421,7 +408,7 @@ void _drawDayLabels(Canvas canvas, Rect plot, List<DateTime> days,
       canvas,
       label,
       Offset(_xOf(plot, n, i), plot.bottom + _padBottom / 2 + 2),
-      color: i == selected ? const Color(0xFF222222) : _axisTextColor,
+      color: i == selected ? AppColors.ink : _axisTextColor,
       weight: i == selected ? FontWeight.w900 : FontWeight.w600,
     );
   }
@@ -590,8 +577,8 @@ class _GargleChartPainter extends CustomPainter {
         '${sel.gargleCount}',
         Offset(_xOf(plot, n, selected),
             max(plot.top, yOf(sel.gargleCount) - 9)),
-        fontSize: 11,
-        color: const Color(0xFF222222),
+        fontSize: 12,
+        color: AppColors.ink,
         weight: FontWeight.w900,
       );
     }

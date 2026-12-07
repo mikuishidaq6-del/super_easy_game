@@ -4,13 +4,18 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../models/food.dart';
 import '../providers/game_provider.dart';
+import '../theme/app_theme.dart';
+import '../widgets/room_painter.dart';
+import '../widgets/ui.dart';
 import 'activity_screen.dart';
 import 'face_input_screen.dart';
 import 'records_screen.dart';
 import 'settings_screen.dart';
 import 'shop_screen.dart';
 
+/// 下のタブ（ホーム・うがい・ショップ・きろく）
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
@@ -19,87 +24,143 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  int _currentIndex = 0;
+  int _index = 0;
+
+  void _goTo(int index) => setState(() => _index = index);
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       body: IndexedStack(
-        index: _currentIndex,
-        children: const [
-          _PetRoom(),
-          ActivityScreen(),
-          ShopScreen(),
-          RecordsScreen(),
+        index: _index,
+        children: [
+          PetRoom(onOpenShop: () => _goTo(2)),
+          const ActivityScreen(),
+          const ShopScreen(),
+          const RecordsScreen(),
         ],
       ),
-      bottomNavigationBar: SafeArea(
-        top: false,
-        child: Container(
-          height: 76,
-          color: const Color(0xFF302D3A),
-          child: Row(
-            children: [
-              _BottomButton(
-                icon: Icons.water_drop_outlined,
-                label: 'うがい',
-                selected: _currentIndex == 1,
-                onPressed: () => setState(() => _currentIndex = 1),
-              ),
-              _BottomButton(
-                icon: Icons.home_rounded,
-                label: 'ホーム',
-                selected: _currentIndex == 0,
-                onPressed: () => setState(() => _currentIndex = 0),
-              ),
-              _BottomButton(
-                icon: Icons.storefront_outlined,
-                label: 'ショップ',
-                selected: _currentIndex == 2,
-                onPressed: () => setState(() => _currentIndex = 2),
-              ),
-              _BottomButton(
-                icon: Icons.event_note_outlined,
-                label: 'きろく',
-                selected: _currentIndex == 3,
-                onPressed: () => setState(() => _currentIndex = 3),
-              ),
-            ],
-          ),
+      bottomNavigationBar: DecoratedBox(
+        decoration: const BoxDecoration(
+          border: Border(top: BorderSide(color: AppColors.line)),
+        ),
+        child: NavigationBar(
+          selectedIndex: _index,
+          onDestinationSelected: _goTo,
+          destinations: const [
+            NavigationDestination(
+              icon: Icon(Icons.home_outlined),
+              selectedIcon: Icon(Icons.home_rounded),
+              label: 'ホーム',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.water_drop_outlined),
+              selectedIcon: Icon(Icons.water_drop),
+              label: 'うがい',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.storefront_outlined),
+              selectedIcon: Icon(Icons.storefront),
+              label: 'ショップ',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.event_note_outlined),
+              selectedIcon: Icon(Icons.event_note),
+              label: 'きろく',
+            ),
+          ],
         ),
       ),
     );
   }
 }
 
-class _PetRoom extends StatefulWidget {
-  const _PetRoom();
+// ---------------------------------------------------------------------------
+// 育成部屋
+// ---------------------------------------------------------------------------
 
-  @override
-  State<_PetRoom> createState() => _PetRoomState();
+/// 部屋の中の配置。画面の大きさだけで決まり、トレイの開け閉めでは変わらない。
+class RoomLayout {
+  final Size size;
+  final double safeTop;
+
+  RoomLayout(this.size, this.safeTop);
+
+  static const side = 12.0;
+  static const gap = 10.0;
+  static const headerH = 68.0;
+  static const needsH = 112.0;
+  static const needsW = 176.0;
+  static const dockH = 76.0;
+
+  /// トレイ（食べ物の一覧）の高さ。猫はこの上を歩くので、トレイに隠れない
+  static const trayH = 92.0;
+
+  double get headerTop => safeTop + 8;
+  double get needsTop => headerTop + headerH + gap;
+  double get needsBottom => needsTop + needsH;
+  double get floorY => max(size.height * 0.5, needsBottom + 28);
+  double get dockTop => size.height - side - dockH;
+
+  double get catH => (size.height * 0.24).clamp(120.0, 200.0);
+  double get catW => catH * CatImage.aspect;
+
+  // 猫の左上の位置が動ける範囲
+  double get catTopMin => max(floorY - catH * 0.45, needsBottom + 8);
+  double get catTopMax => max(catTopMin, dockTop - gap - trayH - catH);
+  double get catLeftMin => side;
+  double get catLeftMax => max(side, size.width - side - catW);
+
+  /// フンが出る範囲
+  Rect get poopArea => Rect.fromLTRB(
+        side + 8,
+        floorY + 14,
+        max(side + 9, size.width - side - 40),
+        max(floorY + 15, dockTop - gap - 36),
+      );
+
+  /// 窓。あいている壁の右側に置く。せまい画面では出さない
+  Rect? get window {
+    final left = max(needsW + side + 28, size.width * 0.56);
+    final right = size.width - 34;
+    final top = needsTop + 8;
+    final bottom = floorY - 34;
+    if (right - left < 90 || bottom - top < 80) return null;
+    return Rect.fromLTRB(left, top, right, bottom);
+  }
 }
 
-class _PetRoomState extends State<_PetRoom> {
+class PetRoom extends StatefulWidget {
+  final VoidCallback onOpenShop;
+
+  const PetRoom({super.key, required this.onOpenShop});
+
+  @override
+  State<PetRoom> createState() => _PetRoomState();
+}
+
+class _PetRoomState extends State<PetRoom> with SingleTickerProviderStateMixin {
   final _random = Random();
-  Timer? _movementTimer;
+  Timer? _walkTimer;
   Timer? _environmentTimer;
-  Timer? _logTimer;
-  Alignment _petAlignment = const Alignment(0.1, 0.15);
-  bool _showFoodTray = false;
-  String? _activityLog;
+  Timer? _bubbleTimer;
+  late final AnimationController _breath;
+
+  /// 猫の位置（動ける範囲の中の割合 0〜1）
+  Offset _cat = const Offset(0.5, 0.6);
+  bool _facingRight = false;
+  bool _trayOpen = false;
+  String? _bubble;
+  int _heartsKey = 0;
 
   @override
   void initState() {
     super.initState();
-    _movementTimer = Timer.periodic(const Duration(seconds: 4), (_) {
-      if (!mounted) return;
-      setState(() {
-        _petAlignment = Alignment(
-          -0.65 + _random.nextDouble() * 1.3,
-          -0.35 + _random.nextDouble() * 0.8,
-        );
-      });
-    });
+    _breath = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 2400),
+    );
+    _walkTimer = Timer.periodic(const Duration(seconds: 5), (_) => _wander());
     _environmentTimer = Timer.periodic(const Duration(seconds: 10), (_) {
       if (!mounted) return;
       context.read<GameProvider>().tickPetEnvironment();
@@ -107,388 +168,373 @@ class _PetRoomState extends State<_PetRoom> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // 「動きを減らす」設定の人には、呼吸の動きを止める
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _breath.stop();
+    } else if (!_breath.isAnimating) {
+      _breath.repeat(reverse: true);
+    }
+  }
+
+  @override
   void dispose() {
-    _movementTimer?.cancel();
+    _walkTimer?.cancel();
     _environmentTimer?.cancel();
-    _logTimer?.cancel();
+    _bubbleTimer?.cancel();
+    _breath.dispose();
     super.dispose();
   }
 
-  void _showLog(String message) {
-    _logTimer?.cancel();
-    setState(() => _activityLog = message);
-    _logTimer = Timer(const Duration(seconds: 3), () {
-      if (mounted) setState(() => _activityLog = null);
+  void _wander() {
+    if (!mounted || MediaQuery.disableAnimationsOf(context)) return;
+    final next = Offset(_random.nextDouble(), _random.nextDouble());
+    setState(() {
+      if ((next.dx - _cat.dx).abs() > 0.05) _facingRight = next.dx > _cat.dx;
+      _cat = next;
     });
   }
 
-  Future<void> _feed(BuildContext context, FoodItem food) async {
+  void _say(String text, {bool hearts = false}) {
+    _bubbleTimer?.cancel();
+    setState(() {
+      _bubble = text;
+      if (hearts) _heartsKey++;
+    });
+    _bubbleTimer = Timer(const Duration(milliseconds: 2600), () {
+      if (mounted) setState(() => _bubble = null);
+    });
+  }
+
+  Future<void> _feed(FoodItem food) async {
+    final ok = await context.read<GameProvider>().feedPet(food.id, food.hungerGain);
+    if (!mounted) return;
+    _say(ok ? '${food.emoji} おいしい！' : 'おなかいっぱい…');
+  }
+
+  Future<void> _pat() async {
+    final ok = await context.read<GameProvider>().patPet();
+    if (!mounted) return;
+    if (ok) {
+      _say('ゴロゴロ…', hearts: true);
+    } else {
+      _say('きょうはもう満足。\nまたあしたね');
+    }
+  }
+
+  Future<void> _clean() async {
     final game = context.read<GameProvider>();
-    final success = await game.feedPet(food.id, food.hungerGain);
-    if (!context.mounted) return;
-    _showLog(
-      success ? '${food.name}を食べました' : 'その食べ物は持っていないか、おなかがいっぱいです',
-    );
-  }
-
-  Future<void> _pat(BuildContext context) async {
-    final success = await context.read<GameProvider>().patPet();
-    if (!context.mounted || success) return;
-    _showLog('今日はもう十分なでなでしました。また明日ね');
-  }
-
-  Future<void> _clean(BuildContext context) async {
-    await context.read<GameProvider>().cleanRoom();
-    if (!context.mounted) return;
-    _showLog('お部屋がきれいになりました');
+    final hadPoop = game.poopCount > 0;
+    await game.cleanRoom();
+    if (!mounted) return;
+    _say(hadPoop ? 'すっきり！' : 'ぴかぴかだね');
   }
 
   @override
   Widget build(BuildContext context) {
     final game = context.watch<GameProvider>();
-    final ownedFoods = foodItems
-        .where((food) => (game.foodInventory[food.id] ?? 0) > 0)
-        .toList();
+    final safeTop = MediaQuery.paddingOf(context).top;
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
 
-    return Stack(
-      children: [
-        const Positioned.fill(child: _RoomBackground()),
-        if (_activityLog != null)
-          Positioned(
-            top: MediaQuery.paddingOf(context).top + 76,
-            right: 12,
-            width: min(
-              MediaQuery.sizeOf(context).width * 2 / 3,
-              max(120, MediaQuery.sizeOf(context).width - 220),
-            ),
-            child: _ActivityLog(message: _activityLog!),
-          ),
-        SafeArea(
-          child: Column(
-            children: [
-              _TopStatusBar(game: game),
-              Align(
-                alignment: Alignment.topLeft,
-                child: _PetNeeds(game: game),
+    // 部屋の上の表示は大きさが決まっているので、端末の文字サイズ設定は1.3倍までにする
+    return MediaQuery.withClampedTextScaling(
+      maxScaleFactor: 1.3,
+      child: LayoutBuilder(
+      builder: (context, constraints) {
+        final layout = RoomLayout(constraints.biggest, safeTop);
+        final catLeft = layout.catLeftMin +
+            _cat.dx * (layout.catLeftMax - layout.catLeftMin);
+        final catTop =
+            layout.catTopMin + _cat.dy * (layout.catTopMax - layout.catTopMin);
+
+        return Stack(
+          children: [
+            Positioned.fill(
+              child: CustomPaint(
+                painter: RoomPainter(
+                  phase: RoomPhase.at(DateTime.now()),
+                  floorY: layout.floorY,
+                  window: layout.window,
+                ),
               ),
-              Expanded(
-                child: Stack(
-                  children: [
-                    ..._buildPoops(game.poopCount),
-                    AnimatedAlign(
-                      alignment: _petAlignment,
-                      duration: const Duration(milliseconds: 1400),
-                      curve: Curves.easeInOut,
-                      child: Image.asset(
-                        'assets/images/cat_stage_3.png',
-                        height: 230,
-                        fit: BoxFit.contain,
-                        errorBuilder: (_, __, ___) => const Text(
-                          '🐱',
-                          style: TextStyle(fontSize: 120),
+            ),
+            ..._poops(game.poopCount, layout.poopArea),
+            AnimatedPositioned(
+              key: const ValueKey('room-cat'),
+              duration: reduceMotion
+                  ? Duration.zero
+                  : const Duration(milliseconds: 2200),
+              curve: Curves.easeInOut,
+              left: catLeft,
+              top: catTop,
+              child: _Cat(
+                height: layout.catH,
+                facingRight: _facingRight,
+                bubble: _bubble,
+                heartsKey: _heartsKey,
+                breath: _breath,
+                onTap: _pat,
+              ),
+            ),
+            Positioned(
+              top: layout.headerTop,
+              left: RoomLayout.side,
+              right: RoomLayout.side,
+              height: RoomLayout.headerH,
+              child: _StatusHeader(game: game),
+            ),
+            Positioned(
+              top: layout.needsTop,
+              left: RoomLayout.side,
+              width: RoomLayout.needsW,
+              height: RoomLayout.needsH,
+              child: _NeedsPanel(game: game),
+            ),
+            // 下の操作（重ねて表示するので、開け閉めしても部屋や猫は動かない）
+            Positioned(
+              left: RoomLayout.side,
+              right: RoomLayout.side,
+              bottom: RoomLayout.side,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (game.canInputFaceToday) ...[
+                    _FaceInputButton(
+                      onPressed: () => Navigator.of(context).push(
+                        MaterialPageRoute(
+                            builder: (_) => const FaceInputScreen()),
+                      ),
+                    ),
+                    const SizedBox(height: RoomLayout.gap),
+                  ],
+                  AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 180),
+                    transitionBuilder: (child, animation) => FadeTransition(
+                      opacity: animation,
+                      child: SizeTransition(
+                        sizeFactor: animation,
+                        axisAlignment: 1,
+                        child: child,
+                      ),
+                    ),
+                    child: _trayOpen
+                        ? Padding(
+                            key: const ValueKey('tray'),
+                            padding:
+                                const EdgeInsets.only(bottom: RoomLayout.gap),
+                            child: _FoodTray(
+                              game: game,
+                              onFeed: _feed,
+                              onOpenShop: () {
+                                setState(() => _trayOpen = false);
+                                widget.onOpenShop();
+                              },
+                            ),
+                          )
+                        : const SizedBox(key: ValueKey('no-tray'), width: double.infinity),
+                  ),
+                  _ActionDock(
+                    trayOpen: _trayOpen,
+                    patsRemaining: game.patsRemaining,
+                    hasPoop: game.poopCount > 0,
+                    onFood: () => setState(() => _trayOpen = !_trayOpen),
+                    onPat: _pat,
+                    onClean: _clean,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        );
+      },
+      ),
+    );
+  }
+
+  List<Widget> _poops(int count, Rect area) {
+    // 毎回同じ場所に出る（数が増えても、前からあるフンは動かない）
+    const spots = [
+      Offset(0.08, 0.72), Offset(0.86, 0.6), Offset(0.3, 0.35),
+      Offset(0.66, 0.24), Offset(0.95, 0.05), Offset(0.02, 0.1),
+      Offset(0.48, 0.82), Offset(0.4, 0.55), Offset(0.78, 0.9),
+      Offset(0.2, 0.92), Offset(0.58, 0.02), Offset(0.12, 0.4),
+    ];
+    return [
+      for (var i = 0; i < count.clamp(0, spots.length); i++)
+        Positioned(
+          left: area.left + spots[i].dx * area.width,
+          top: area.top + spots[i].dy * area.height,
+          child: const IgnorePointer(
+            child: Text('💩', style: TextStyle(fontSize: 26)),
+          ),
+        ),
+    ];
+  }
+}
+
+/// 猫本体。ふきだしとハートは猫の上に重ねるので、出ても猫の位置は変わらない
+class _Cat extends StatelessWidget {
+  final double height;
+  final bool facingRight;
+  final String? bubble;
+  final int heartsKey;
+  final Animation<double> breath;
+  final VoidCallback onTap;
+
+  const _Cat({
+    required this.height,
+    required this.facingRight,
+    required this.bubble,
+    required this.heartsKey,
+    required this.breath,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final width = height * CatImage.aspect;
+    return Semantics(
+      button: true,
+      label: '猫。タップするとなでます',
+      child: GestureDetector(
+        onTap: onTap,
+        child: SizedBox(
+          width: width,
+          height: height,
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              // 足元の影
+              Positioned(
+                left: width * 0.18,
+                right: width * 0.18,
+                bottom: -2,
+                height: height * 0.09,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF2F3349).withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(height),
+                  ),
+                ),
+              ),
+              Positioned.fill(
+                child: AnimatedBuilder(
+                  animation: breath,
+                  builder: (context, child) => Transform.scale(
+                    alignment: Alignment.bottomCenter,
+                    scaleX: 1 + breath.value * 0.012,
+                    scaleY: 1 + breath.value * 0.025,
+                    child: child,
+                  ),
+                  child: Transform.flip(
+                    flipX: facingRight,
+                    child: CatImage(height: height),
+                  ),
+                ),
+              ),
+              if (heartsKey > 0)
+                Positioned(
+                  left: -20,
+                  right: -20,
+                  top: height * 0.05,
+                  child: IgnorePointer(
+                    child: TweenAnimationBuilder<double>(
+                      key: ValueKey(heartsKey),
+                      tween: Tween(begin: 0, end: 1),
+                      duration: const Duration(milliseconds: 1100),
+                      curve: Curves.easeOut,
+                      builder: (context, t, _) => Opacity(
+                        opacity: (1 - t).clamp(0.0, 1.0),
+                        child: Transform.translate(
+                          offset: Offset(0, -40 * t),
+                          child: const Text(
+                            '💗  💗',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(fontSize: 22),
+                          ),
                         ),
                       ),
                     ),
-                  ],
-                ),
-              ),
-              if (game.canInputFaceToday)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: FilledButton.icon(
-                    onPressed: () => Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => const FaceInputScreen(),
-                      ),
-                    ),
-                    icon: const Icon(Icons.mood_outlined),
-                    label: const Text('今日の調子を入力'),
                   ),
                 ),
-              if (_showFoodTray) _FoodTray(foods: ownedFoods, onFeed: _feed),
-              _PetActionBar(
-                showFoodTray: _showFoodTray,
-                onFood: () => setState(() => _showFoodTray = !_showFoodTray),
-                onPat: () => _pat(context),
-                onClean: () => _clean(context),
-                patsRemaining: game.patsRemaining,
+              Positioned(
+                left: -60,
+                right: -60,
+                bottom: height - 4,
+                child: IgnorePointer(
+                  child: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 180),
+                    child: bubble == null
+                        ? const SizedBox.shrink()
+                        : Center(
+                            key: ValueKey(bubble),
+                            child: SpeechBubble(bubble!, fontSize: 14),
+                          ),
+                  ),
+                ),
               ),
             ],
           ),
         ),
-      ],
-    );
-  }
-
-  List<Widget> _buildPoops(int poopCount) {
-    const positions = [
-      Alignment(-0.72, 0.68),
-      Alignment(0.65, 0.6),
-      Alignment(-0.45, 0.35),
-      Alignment(0.38, 0.25),
-      Alignment(0.8, 0.05),
-      Alignment(-0.82, -0.1),
-      Alignment(0.05, 0.7),
-      Alignment(-0.1, 0.42),
-      Alignment(0.72, -0.3),
-      Alignment(-0.6, -0.35),
-      Alignment(0.3, -0.5),
-      Alignment(-0.25, -0.6),
-    ];
-    return List.generate(
-      poopCount.clamp(0, positions.length),
-      (index) => Align(
-        alignment: positions[index],
-        child: const Text('💩', style: TextStyle(fontSize: 28)),
       ),
     );
   }
 }
 
-class _ActivityLog extends StatelessWidget {
-  final String message;
-
-  const _ActivityLog({required this.message});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      height: 48,
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(
-        color: const Color(0xEE302D3A),
-        borderRadius: BorderRadius.circular(14),
-        boxShadow: const [
-          BoxShadow(
-              color: Color(0x33000000), blurRadius: 8, offset: Offset(0, 3)),
-        ],
-      ),
-      alignment: Alignment.centerLeft,
-      child: Text(
-        message,
-        maxLines: 2,
-        overflow: TextOverflow.ellipsis,
-        style: const TextStyle(
-          color: Colors.white,
-          fontSize: 12,
-          fontWeight: FontWeight.w700,
-        ),
-      ),
-    );
-  }
-}
-
-class _FoodTray extends StatelessWidget {
-  final List<FoodItem> foods;
-  final Future<void> Function(BuildContext, FoodItem) onFeed;
-
-  const _FoodTray({required this.foods, required this.onFeed});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      height: 88,
-      margin: const EdgeInsets.fromLTRB(12, 0, 12, 6),
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
-      decoration: BoxDecoration(
-        color: const Color(0xEEFFF9F0),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: const Color(0xFFE7CFAF)),
-      ),
-      child: foods.isEmpty
-          ? const Center(child: Text('持っている食べ物がありません。ショップで買ってね'))
-          : ListView.separated(
-              scrollDirection: Axis.horizontal,
-              itemCount: foods.length,
-              separatorBuilder: (_, __) => const SizedBox(width: 8),
-              itemBuilder: (context, index) {
-                final food = foods[index];
-                final count =
-                    context.watch<GameProvider>().foodInventory[food.id] ?? 0;
-                return InkWell(
-                  borderRadius: BorderRadius.circular(12),
-                  onTap: () => onFeed(context, food),
-                  child: Container(
-                    width: 72,
-                    padding: const EdgeInsets.all(5),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFFFE9B8),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Text(food.emoji, style: const TextStyle(fontSize: 28)),
-                        Text('${food.name} x$count',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                                fontSize: 10, fontWeight: FontWeight.w800)),
-                      ],
-                    ),
-                  ),
-                );
-              },
-            ),
-    );
-  }
-}
-
-class _PetActionBar extends StatelessWidget {
-  final bool showFoodTray;
-  final VoidCallback onFood;
-  final VoidCallback onPat;
-  final VoidCallback onClean;
-  final int patsRemaining;
-
-  const _PetActionBar({
-    required this.showFoodTray,
-    required this.onFood,
-    required this.onPat,
-    required this.onClean,
-    required this.patsRemaining,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-      decoration: BoxDecoration(
-        color: const Color(0xEEFFF9F0),
-        borderRadius: BorderRadius.circular(18),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-              child: _ActionButton(
-                  icon: '🍽',
-                  label: '食べ物',
-                  selected: showFoodTray,
-                  onPressed: onFood)),
-          Expanded(
-              child: _ActionButton(
-                  icon: '🖐', label: 'なでなで($patsRemaining)', onPressed: onPat)),
-          Expanded(
-              child:
-                  _ActionButton(icon: '🧹', label: '掃除', onPressed: onClean)),
-        ],
-      ),
-    );
-  }
-}
-
-class _ActionButton extends StatelessWidget {
-  final String icon;
-  final String label;
-  final bool selected;
-  final VoidCallback onPressed;
-
-  const _ActionButton({
-    required this.icon,
-    required this.label,
-    required this.onPressed,
-    this.selected = false,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return TextButton(
-      onPressed: onPressed,
-      style: TextButton.styleFrom(
-        backgroundColor:
-            selected ? const Color(0xFFFFE9B8) : Colors.transparent,
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-      ),
-      child: Column(
-        children: [
-          Text(icon, style: const TextStyle(fontSize: 22)),
-          Text(label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style:
-                  const TextStyle(fontSize: 10, fontWeight: FontWeight.w800)),
-        ],
-      ),
-    );
-  }
-}
-
-class _TopStatusBar extends StatelessWidget {
+/// 上のバー：名前・輸注日からの日数・レベル・コイン・設定
+class _StatusHeader extends StatelessWidget {
   final GameProvider game;
 
-  const _TopStatusBar({required this.game});
+  const _StatusHeader({required this.game});
 
   @override
   Widget build(BuildContext context) {
     final dayLabel = game.transplantDayLabel;
     return Container(
-      margin: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-      padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
+      padding: const EdgeInsets.fromLTRB(16, 8, 4, 8),
       decoration: BoxDecoration(
-        color: const Color(0xEEFFF9F0),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: const Color(0xFFE7CFAF)),
+        color: AppColors.surface.withValues(alpha: 0.94),
+        borderRadius: BorderRadius.circular(AppRadius.panel),
+        border: Border.all(color: AppColors.line),
       ),
       child: Row(
         children: [
           Expanded(
             child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
                   game.playerName ?? 'プレイヤー',
+                  maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                      fontWeight: FontWeight.w900, fontSize: 16),
+                  style: AppText.headline.copyWith(height: 1.2),
                 ),
-                if (dayLabel != null) ...[
-                  const SizedBox(height: 2),
-                  // 輸注前：輸注まで〇日 / 当日：今日は輸注の日 / 輸注後：移植後〇日
+                if (dayLabel != null)
                   Text(
                     dayLabel,
+                    maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 12,
+                    style: AppText.label.copyWith(
+                      color: AppColors.day,
                       fontWeight: FontWeight.w800,
-                      color: Color(0xFFB0662B),
+                      height: 1.3,
                     ),
                   ),
-                ],
               ],
             ),
           ),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              _StatusChip(label: 'Lv.${game.playerLevel}', icon: '⭐'),
-              const SizedBox(height: 3),
-              SizedBox(
-                width: 72,
-                child: LinearProgressIndicator(
-                  value: game.playerLevelProgress,
-                  minHeight: 5,
-                  borderRadius: BorderRadius.circular(8),
-                  color: const Color(0xFFE8A83E),
-                  backgroundColor: const Color(0xFFF2D9A4),
-                ),
-              ),
-              Text(
-                '次まで ${game.expToNextPlayerLevel} EXP',
-                style:
-                    const TextStyle(fontSize: 9, fontWeight: FontWeight.w700),
-              ),
-            ],
+          _LevelRing(
+            level: game.playerLevel,
+            progress: game.playerLevelProgress,
+            expToNext: game.expToNextPlayerLevel,
           ),
           const SizedBox(width: 8),
-          _StatusChip(label: '${game.coins}', icon: '🪙'),
+          CoinChip(coins: game.coins),
           IconButton(
             tooltip: '設定',
-            visualDensity: VisualDensity.compact,
-            padding: const EdgeInsets.only(left: 4),
-            constraints: const BoxConstraints(),
-            icon: const Icon(Icons.settings_outlined,
-                color: Color(0xFF8A6A4A), size: 22),
+            icon: const Icon(Icons.settings_outlined, color: AppColors.inkSub),
             onPressed: () => Navigator.of(context).push(
               MaterialPageRoute(builder: (_) => const SettingsScreen()),
             ),
@@ -499,38 +545,151 @@ class _TopStatusBar extends StatelessWidget {
   }
 }
 
-class _PetNeeds extends StatelessWidget {
+/// レベルと、次のレベルまでの進み具合（輪）
+class _LevelRing extends StatelessWidget {
+  final int level;
+  final double progress;
+  final int expToNext;
+
+  const _LevelRing({
+    required this.level,
+    required this.progress,
+    required this.expToNext,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: 'レベル$level　次のレベルまで $expToNext EXP',
+      triggerMode: TooltipTriggerMode.tap,
+      child: SizedBox(
+        width: 46,
+        height: 46,
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            TweenAnimationBuilder<double>(
+              tween: Tween(begin: 0, end: progress),
+              duration: const Duration(milliseconds: 500),
+              builder: (context, value, _) => CircularProgressIndicator(
+                value: value,
+                strokeWidth: 4,
+                strokeCap: StrokeCap.round,
+                backgroundColor: AppColors.primarySoft,
+                color: AppColors.primary,
+              ),
+            ),
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text('Lv',
+                    style: TextStyle(
+                        fontSize: 10,
+                        height: 1,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.inkSub)),
+                Text(
+                  '$level',
+                  style: const TextStyle(
+                    fontSize: 16,
+                    height: 1.1,
+                    fontWeight: FontWeight.w900,
+                    color: AppColors.ink,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 左上：満腹度・なつき度・清潔度
+class _NeedsPanel extends StatelessWidget {
   final GameProvider game;
 
-  const _PetNeeds({required this.game});
+  const _NeedsPanel({required this.game});
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      margin: const EdgeInsets.only(left: 12, top: 12),
-      padding: const EdgeInsets.fromLTRB(12, 10, 16, 12),
-      decoration: const BoxDecoration(
-        color: Color(0xEFFFFFFF),
-        borderRadius: BorderRadius.horizontal(right: Radius.circular(18)),
-        boxShadow: [BoxShadow(color: Color(0x22000000), blurRadius: 8)],
+      padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+      decoration: BoxDecoration(
+        color: AppColors.surface.withValues(alpha: 0.94),
+        borderRadius: BorderRadius.circular(AppRadius.panel),
+        border: Border.all(color: AppColors.line),
       ),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
         children: [
-          const Text('ペットのようす', style: TextStyle(fontWeight: FontWeight.w900)),
-          const SizedBox(height: 6),
-          Text('🍽  満腹度  ${game.petHunger}%'),
-          Text('💛  なつき度  ${game.petAffection}%'),
-          Text('✨  清潔度  ${game.petCleanliness}%'),
-          const SizedBox(height: 5),
-          SizedBox(
-            width: 160,
-            child: LinearProgressIndicator(
-              value: game.petCleanliness / 100,
+          _NeedRow(
+              icon: '🍚', label: 'まんぷく', value: game.petHunger, color: AppColors.hunger),
+          _NeedRow(
+              icon: '💗', label: 'なつき', value: game.petAffection, color: AppColors.affection),
+          _NeedRow(
+              icon: '✨', label: 'せいけつ', value: game.petCleanliness, color: AppColors.clean),
+        ],
+      ),
+    );
+  }
+}
+
+class _NeedRow extends StatelessWidget {
+  final String icon;
+  final String label;
+  final int value;
+  final Color color;
+
+  const _NeedRow({
+    required this.icon,
+    required this.label,
+    required this.value,
+    required this.color,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      label: '$label $value%',
+      excludeSemantics: true,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              Text(icon, style: const TextStyle(fontSize: 13)),
+              const SizedBox(width: 4),
+              Expanded(
+                child: Text(label,
+                    maxLines: 1,
+                    style: AppText.small.copyWith(color: AppColors.inkSub, height: 1.2)),
+              ),
+              Text(
+                '$value%',
+                style: const TextStyle(
+                  fontSize: 12,
+                  height: 1.2,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.ink,
+                  fontFeatures: [FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 3),
+          TweenAnimationBuilder<double>(
+            tween: Tween(begin: 0, end: value / 100),
+            duration: const Duration(milliseconds: 450),
+            curve: Curves.easeOut,
+            builder: (context, v, _) => LinearProgressIndicator(
+              value: v,
               minHeight: 6,
-              borderRadius: BorderRadius.circular(8),
-              color: const Color(0xFF62B6CB),
-              backgroundColor: const Color(0xFFDDECEF),
+              borderRadius: BorderRadius.circular(6),
+              color: color,
+              backgroundColor: color.withValues(alpha: 0.16),
             ),
           ),
         ],
@@ -539,100 +698,253 @@ class _PetNeeds extends StatelessWidget {
   }
 }
 
-class _StatusChip extends StatelessWidget {
-  final String label;
-  final String icon;
+/// 今日の体調がまだのときだけ出るボタン
+class _FaceInputButton extends StatelessWidget {
+  final VoidCallback onPressed;
 
-  const _StatusChip({required this.label, required this.icon});
+  const _FaceInputButton({required this.onPressed});
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
-      decoration: BoxDecoration(
-        color: const Color(0xFFFFE9B8),
-        borderRadius: BorderRadius.circular(10),
+    return SizedBox(
+      width: double.infinity,
+      child: FilledButton.icon(
+        onPressed: onPressed,
+        icon: const Icon(Icons.wb_sunny_outlined),
+        label: const Text('きょうの調子をおしえて'),
       ),
-      child: Text('$icon $label',
-          style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 12)),
     );
   }
 }
 
-class _BottomButton extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final bool selected;
-  final VoidCallback onPressed;
+/// 持っている食べ物の一覧（ごはんボタンで開く）
+class _FoodTray extends StatelessWidget {
+  final GameProvider game;
+  final Future<void> Function(FoodItem) onFeed;
+  final VoidCallback onOpenShop;
 
-  const _BottomButton({
-    required this.icon,
-    required this.label,
-    required this.onPressed,
-    this.selected = false,
+  const _FoodTray({
+    required this.game,
+    required this.onFeed,
+    required this.onOpenShop,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Expanded(
-      child: InkWell(
-        onTap: onPressed,
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(icon,
-                color: selected ? const Color(0xFFFFD166) : Colors.white70,
-                size: 28),
-            const SizedBox(height: 4),
-            Text(label,
-                style: TextStyle(
-                    color: selected ? const Color(0xFFFFD166) : Colors.white70,
-                    fontSize: 12)),
-          ],
-        ),
+    final owned = foodItems
+        .where((f) => (game.foodInventory[f.id] ?? 0) > 0)
+        .toList();
+
+    return Container(
+      height: RoomLayout.trayH,
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(AppRadius.panel),
+        border: Border.all(color: AppColors.line),
+      ),
+      child: owned.isEmpty
+          ? Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      '持っているごはんがありません',
+                      style: AppText.label,
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: onOpenShop,
+                    child: const Text('ショップへ'),
+                  ),
+                ],
+              ),
+            )
+          : ListView.separated(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.all(8),
+              itemCount: owned.length,
+              separatorBuilder: (_, __) => const SizedBox(width: 8),
+              itemBuilder: (context, i) {
+                final food = owned[i];
+                final count = game.foodInventory[food.id] ?? 0;
+                return Material(
+                  color: AppColors.canvas,
+                  borderRadius: BorderRadius.circular(AppRadius.control),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(AppRadius.control),
+                    onTap: () => onFeed(food),
+                    child: SizedBox(
+                      width: 96,
+                      child: Padding(
+                        padding: const EdgeInsets.all(4),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(food.emoji,
+                                  style: const TextStyle(fontSize: 28)),
+                              const SizedBox(height: 2),
+                              Text(
+                                food.name,
+                                style: AppText.small
+                                    .copyWith(color: AppColors.ink),
+                              ),
+                              Text('×$count', style: AppText.small),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+    );
+  }
+}
+
+/// 下の3つのボタン
+class _ActionDock extends StatelessWidget {
+  final bool trayOpen;
+  final int patsRemaining;
+  final bool hasPoop;
+  final VoidCallback onFood;
+  final VoidCallback onPat;
+  final VoidCallback onClean;
+
+  const _ActionDock({
+    required this.trayOpen,
+    required this.patsRemaining,
+    required this.hasPoop,
+    required this.onFood,
+    required this.onPat,
+    required this.onClean,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: RoomLayout.dockH,
+      padding: const EdgeInsets.all(6),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: AppColors.line),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.ink.withValues(alpha: 0.08),
+            blurRadius: 16,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: _DockButton(
+              icon: '🍚',
+              label: 'ごはん',
+              selected: trayOpen,
+              onTap: onFood,
+            ),
+          ),
+          Expanded(
+            child: _DockButton(
+              icon: '🖐️',
+              label: 'なでる',
+              badge: patsRemaining > 0 ? 'あと$patsRemaining' : null,
+              dimmed: patsRemaining <= 0,
+              onTap: onPat,
+            ),
+          ),
+          Expanded(
+            child: _DockButton(
+              icon: '🧹',
+              label: 'そうじ',
+              badge: hasPoop ? '!' : null,
+              onTap: onClean,
+            ),
+          ),
+        ],
       ),
     );
   }
 }
 
-class _RoomBackground extends StatelessWidget {
-  const _RoomBackground();
+class _DockButton extends StatelessWidget {
+  final String icon;
+  final String label;
+  final String? badge;
+  final bool selected;
+  final bool dimmed;
+  final VoidCallback onTap;
+
+  const _DockButton({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.badge,
+    this.selected = false,
+    this.dimmed = false,
+  });
 
   @override
   Widget build(BuildContext context) {
-    return CustomPaint(painter: _RoomPainter());
+    return Material(
+      color: selected ? AppColors.primarySoft : Colors.transparent,
+      borderRadius: BorderRadius.circular(18),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(18),
+        onTap: onTap,
+        child: Opacity(
+          opacity: dimmed ? 0.45 : 1,
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(icon, style: const TextStyle(fontSize: 24, height: 1.2)),
+                    const SizedBox(height: 2),
+                    Text(
+                      label,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                        color: selected ? AppColors.primary : AppColors.ink,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (badge != null)
+                Positioned(
+                  top: 2,
+                  right: 6,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                    decoration: BoxDecoration(
+                      color: AppColors.primarySoft,
+                      borderRadius: BorderRadius.circular(AppRadius.pill),
+                    ),
+                    child: Text(
+                      badge!,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.primary,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
-}
-
-class _RoomPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()..style = PaintingStyle.fill;
-    paint.shader = const LinearGradient(
-      begin: Alignment.topCenter,
-      end: Alignment.bottomCenter,
-      colors: [Color(0xFFFFEACB), Color(0xFFFFF7E9)],
-    ).createShader(Offset.zero & size);
-    canvas.drawRect(Offset.zero & size, paint);
-    paint.shader = null;
-    paint.color = const Color(0xFFEFC99F);
-    canvas.drawRect(
-        Rect.fromLTWH(0, size.height * .76, size.width, size.height * .24),
-        paint);
-    paint.color = const Color(0x22B2764A);
-    for (var index = 0; index < 8; index++) {
-      canvas.drawCircle(
-          Offset(size.width * .1 + index * 75, size.height * .2), 34, paint);
-    }
-    paint.color = const Color(0x66FFFFFF);
-    for (var index = 0; index < 6; index++) {
-      canvas.drawRect(
-          Rect.fromLTWH(
-              index * size.width / 6, size.height * .12, 2, size.height * .55),
-          paint);
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }

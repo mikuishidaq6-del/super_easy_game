@@ -1,11 +1,13 @@
 {
-    "name": "super_easy_game",
-    "short_name": "super_easy_game",
+    "name": "移植支援アプリβ",
+    "short_name": "移植支援アプリβ",
     "start_url": ".",
+    "scope": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#FFF7E9",
+    "theme_color": "#FFEACB",
+    "description": "体調が悪い日でも10秒でできる、猫といっしょのセルフケア記録アプリ（β版）",
+    "lang": "ja",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

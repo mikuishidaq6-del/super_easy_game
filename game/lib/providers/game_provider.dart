@@ -16,7 +16,6 @@ class GameProvider extends ChangeNotifier {
   static const _keyGargleCount = 'today_gargle_count';
   static const _keyTransplantDate = 'transplant_date';
   static const _keyPlayerName = 'player_name';
-  static const _keyUsagePurpose = 'usage_purpose';
   static const _keyPrivacyConsent = 'privacy_consent';
   static const _keyAnonymousPlayerId = 'anonymous_player_id';
   static const _keyCoins = 'coins';
@@ -60,7 +59,6 @@ class GameProvider extends ChangeNotifier {
   DateTime? _lastLoginDate;
   DateTime? _transplantDate;
   String? _playerName;
-  String? _usagePurpose;
   bool _privacyConsent = false;
   String? _anonymousPlayerId;
   FaceScale? _todayFaceScale;
@@ -106,14 +104,11 @@ class GameProvider extends ChangeNotifier {
   bool get lastActionLeveledUp => _lastActionLeveledUp;
   DateTime? get transplantDate => _transplantDate;
   String? get playerName => _playerName;
-  String? get usagePurpose => _usagePurpose;
   bool get privacyConsent => _privacyConsent;
   String? get anonymousPlayerId => _anonymousPlayerId;
   bool get hasProfile =>
       _playerName != null &&
       _playerName!.trim().isNotEmpty &&
-      _usagePurpose != null &&
-      _usagePurpose!.isNotEmpty &&
       _transplantDate != null &&
       _privacyConsent &&
       _anonymousPlayerId != null;
@@ -207,7 +202,6 @@ class GameProvider extends ChangeNotifier {
     _hungerUpdatedAt =
         hungerUpdatedAt == null ? null : DateTime.tryParse(hungerUpdatedAt);
     _playerName = prefs.getString(_keyPlayerName);
-    _usagePurpose = prefs.getString(_keyUsagePurpose);
     _privacyConsent = prefs.getBool(_keyPrivacyConsent) ?? false;
     _anonymousPlayerId =
         prefs.getString(_keyAnonymousPlayerId) ?? _generateAnonymousPlayerId();
@@ -401,12 +395,10 @@ class GameProvider extends ChangeNotifier {
   Future<void> saveProfile({
     required String playerName,
     required DateTime transplantDate,
-    required String usagePurpose,
     required bool privacyConsent,
   }) async {
     _playerName = playerName.trim();
     _transplantDate = transplantDate;
-    _usagePurpose = usagePurpose;
     _privacyConsent = privacyConsent;
     _anonymousPlayerId ??= _generateAnonymousPlayerId();
     await _save();
@@ -596,9 +588,6 @@ class GameProvider extends ChangeNotifier {
     }
     if (_playerName != null) {
       await prefs.setString(_keyPlayerName, _playerName!);
-    }
-    if (_usagePurpose != null) {
-      await prefs.setString(_keyUsagePurpose, _usagePurpose!);
     }
     await prefs.setBool(_keyPrivacyConsent, _privacyConsent);
     if (_anonymousPlayerId != null) {
